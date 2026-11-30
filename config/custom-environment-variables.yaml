@@ -227,6 +227,7 @@ queue:
     options:
       password: REDIS_PASSWORD
       tls: REDIS_TLS_ENABLED
+      protocol: REDIS_PROTOCOL
     database: REDIS_DB_NUMBER
   redisClusterConnection:
     hosts:
@@ -235,6 +236,7 @@ queue:
     options:
       password: REDIS_PASSWORD
       tls: REDIS_TLS_ENABLED
+      protocol: REDIS_PROTOCOL
     slotsRefreshTimeout: REDIS_CLUSTER_SLOTS_REFRESH_TIMEOUT
   prefix: REDIS_QUEUE_PREFIX
   # whether or not to retrieve from redis that the data needed to start periodic builds

@@ -7,8 +7,12 @@ ARG VERSION=latest
 RUN mkdir -p /usr/src/app
 WORKDIR /usr/src/app
 
-# Install Screwdriver Queue Service
-RUN npm install screwdriver-queue-service@$VERSION
+# npm ignores overrides in screwdriver-queue-service when installed as a dependency.
+# Set the ioredis override in this image's root package instead.
+RUN npm init -y \
+    && npm pkg set "dependencies.screwdriver-queue-service=$VERSION" \
+    && npm pkg set "overrides.ioredis=^6.0.0" \
+    && npm install
 WORKDIR /usr/src/app/node_modules/screwdriver-queue-service
 
 # Setup configuration folder

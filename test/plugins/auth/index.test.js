@@ -3,13 +3,9 @@
 const chai = require('chai');
 const { assert, expect } = chai;
 const hapi = require('@hapi/hapi');
-const sinon = require('sinon');
-const chaiJWT = require('chai-jwt');
-const mockery = require('mockery');
-
-chai.use(chaiJWT);
-
-sinon.assert.expose(assert, { prefix: '' });
+const { generateKeyPairSync } = require('crypto');
+const jwt = require('jsonwebtoken');
+const { validate: validateUuid, version: uuidVersion } = require('uuid');
 
 describe('auth plugin test', () => {
     let plugin;
@@ -131,74 +127,115 @@ describe('auth plugin test', () => {
 });
 
 describe('generate tokens', () => {
-    let plugin;
-    let authPlugin;
     let server;
-    const jwtPrivateKey = 'test key';
-    const jwtPublicKey = 'test public key';
-    const jwtSDApiPublicKey = 'test api pubclic key';
-    const mockJWT =
-        'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJwaXBlbGluZUlkIjoxLCJzZXJ2aWNlIjoicXVldWUiLCJqb2JJZCI6Miwic2NtQ29udGV4dCI6ImdpdGh1YjpnaXRodWIuY29tIiwic2NvcGUiOlsidXNlciJdLCJpYXQiOjE1ODQxMzk4MjcsImV4cCI6MTU4NDE0MzQyNywianRpIjoiY2FjNzQwNTYtNzRhOC00NWQ0LWJkMTQtZTFlMDY2YjJiZjVhIn0.vrtA3NAaBYwCOxZDBUxlMciyrra0zlXuyw4eyUeXj-Q7i-NS_SNFOycjmcKGe9qjg5MZ4dUMc5fxdsYsPqKHruweGgZ9HXbK21653EH5SWQsMpYe8yOp_Q-20EwXxq0iT5ukptIUOhvwJ1_ciwsf8w4tJoANvfcn62fRAY5gFOFFf7YCeHqiR1TaaVTOLT2vLrha4e6QTUv16eZ-XTg0nB84dp_RYN5ep2jTdCPaIDw2HlWb29EdpheRpIBnemm3hL1VtuGh_IcoVmADe1UBHlxC1TPNtuzjvxqDuIu20ADi5NVa30Hf1Xqi-RkoMzC5bmAYCzGjYVd8LjHMfuJZ7lr473ZbN0CRDqIWagskxwzn-rj1AUL7vDwXkZzEbPlj1foz7mTE4cukkLNPHTVCOAGJlYRfFbSkkspO1zN3tccreg9QGiJukMvLUrf4_gRztpbyTStKiIQw-5qLvwSlt0QFoCtR_RtOHvhoT6aBLt7weW3eef8-f1l0wheS41B8qcaZCNIQZEmT2PppPN8mjACHF0vnWmV5I5IbH5iqnt6JhFdgmtoEJKjCdo4w3lCDKcirHMSZ0uUOmlyiaqNF5NtpNLqbUCCM6w6csjTgfSBrK-GUyvQB7XWMvLznwluWyfYYFXR79yDwghVIu9fS6j2E9ywv-toLUSM-8cGSeY4';
+    let privateKey;
+    let publicKey;
+    let apiPrivateKey;
+    let apiPublicKey;
 
-    before(() => {
-        mockery.enable({
-            useCleanCache: true,
-            warnOnUnregistered: false
-        });
-    });
-    beforeEach(() => {
-        mockery.registerMock('jsonwebtoken', {
-            sign: sinon.stub().returns(mockJWT)
-        });
+    before(async () => {
+        ({ privateKey, publicKey } = generateKeyPairSync('rsa', {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: 'spki', format: 'pem' },
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+        }));
+        ({ privateKey: apiPrivateKey, publicKey: apiPublicKey } = generateKeyPairSync('rsa', {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: 'spki', format: 'pem' },
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+        }));
 
+        server = new hapi.Server();
         /* eslint-disable global-require */
-        plugin = require('../../../plugins/auth');
-        authPlugin = require('hapi-auth-jwt2');
-        /* eslint-enable global-require */
-
-        server = new hapi.Server({
-            port: 1234
-        });
-        server.register({ plugin: authPlugin });
-        server.register({
-            plugin,
+        await server.register({ plugin: require('hapi-auth-jwt2') });
+        await server.register({
+            plugin: require('../../../plugins/auth'),
             options: {
-                jwtPrivateKey,
-                jwtPublicKey,
-                jwtSDApiPublicKey,
-                admins: ['github:batman', 'batman']
+                jwtPrivateKey: privateKey,
+                jwtPublicKey: publicKey,
+                jwtSDApiPublicKey: apiPublicKey
             }
         });
+        /* eslint-enable global-require */
+        server.route({
+            method: 'GET',
+            path: '/protected',
+            options: { auth: 'token' },
+            handler: () => 'ok'
+        });
     });
 
-    afterEach(() => {
-        mockery.deregisterAll();
-        mockery.resetCache();
+    after(async () => {
+        await server.stop();
     });
 
-    after(() => {
-        mockery.disable();
-    });
-
-    it('returns token for profile request', () => {
-        const token = server.plugins.auth.generateToken({
+    it('signs RS256 tokens with unique UUID v4 IDs and verifies them through Hapi', async () => {
+        const profile = server.plugins.auth.generateProfile('user', 'github:github.com', ['user'], {
             pipelineId: 1,
             service: 'queue',
-            jobId: 3,
-            scmContext: 'github:github.com',
-            scope: ['user']
+            jobId: 3
+        });
+        const token = server.plugins.auth.generateToken(profile, 1);
+        const anotherToken = server.plugins.auth.generateToken(profile, 1);
+        const payload = jwt.verify(token, publicKey, { algorithms: ['RS256'] });
+        const anotherPayload = jwt.verify(anotherToken, publicKey, { algorithms: ['RS256'] });
+
+        assert.equal(payload.username, 'user');
+        assert.equal(payload.scmContext, 'github:github.com');
+        assert.deepEqual(payload.scope, ['user']);
+        assert.equal(payload.pipelineId, 1);
+        assert.equal(payload.service, 'queue');
+        assert.equal(payload.jobId, 3);
+        assert.equal(payload.exp - payload.iat, 60);
+        assert.isTrue(validateUuid(payload.jti));
+        assert.equal(uuidVersion(payload.jti), 4);
+        assert.notEqual(payload.jti, anotherPayload.jti);
+
+        const response = await server.inject({
+            method: 'GET',
+            url: '/protected',
+            headers: { authorization: `Bearer ${token}` }
         });
 
-        expect(token).to.be.a.jwt.and.have.claim('scope');
-        expect(token).to.be.a.jwt.and.eql({
-            pipelineId: 1,
-            service: 'queue',
-            jobId: 2,
-            scmContext: 'github:github.com',
-            scope: ['user'],
-            exp: 1584143427,
-            iat: 1584139827,
-            jti: 'cac74056-74a8-45d4-bd14-e1e066b2bf5a'
+        assert.equal(response.statusCode, 200);
+    });
+
+    it('uses a one-hour expiry when no timeout is specified', () => {
+        const token = server.plugins.auth.generateToken({ scope: ['user'] });
+        const payload = jwt.verify(token, publicKey, { algorithms: ['RS256'] });
+
+        assert.equal(payload.exp - payload.iat, 60 * 60);
+    });
+
+    it('rejects a token with a modified signature', async () => {
+        const profile = server.plugins.auth.generateProfile('user', 'github:github.com', ['user']);
+        const token = server.plugins.auth.generateToken(profile, 1);
+        const [header, payload, signature] = token.split('.');
+        const modifiedSignature = `${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
+        const modifiedToken = `${header}.${payload}.${modifiedSignature}`;
+
+        assert.throws(() => jwt.verify(modifiedToken, publicKey, { algorithms: ['RS256'] }), /invalid signature/);
+
+        const response = await server.inject({
+            method: 'GET',
+            url: '/protected',
+            headers: { authorization: `Bearer ${modifiedToken}` }
         });
+
+        assert.equal(response.statusCode, 401);
+    });
+
+    it('accepts a token signed with the Screwdriver API key', async () => {
+        const token = jwt.sign({ username: 'api-user', scope: ['user'] }, apiPrivateKey, {
+            algorithm: 'RS256',
+            expiresIn: 60
+        });
+        const response = await server.inject({
+            method: 'GET',
+            url: '/protected',
+            headers: { authorization: `Bearer ${token}` }
+        });
+
+        assert.equal(response.statusCode, 200);
     });
 });
