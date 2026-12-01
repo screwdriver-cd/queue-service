@@ -20,10 +20,10 @@
     "config": "^3.3.6",
     "cron-parser": "^4.2.1",
     "hapi-auth-jwt2": "^10.2.0",
-    "ioredis": "^5.2.3",
+    "ioredis": "^6.0.0",
     "joi": "^17.7.0",
     "js-yaml": "^5.2.3",
-    "jsonwebtoken": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
     "node-resque": "^9.2.0",
     "redlock": "^4.2.0",
     "screwdriver-aws-producer-service": "^3.0.0",
@@ -36,7 +36,10 @@
     "screwdriver-logger": "^3.0.0",
     "screwdriver-request": "^3.0.0",
     "string-hash": "^1.1.3",
-    "uuid": "^9.0.0"
+    "uuid": "^11.1.1"
+  },
+  "overrides": {
+    "ioredis": "$ioredis"
   },
   "devDependencies": {
     "chai": "^4.3.7",
